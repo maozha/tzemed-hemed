@@ -1,0 +1,13 @@
+<!DOCTYPE html><meta charset="utf-8"><title>QR reader test</title><pre id="o">running</pre><script src="../js/qr.js"></script><script>
+/* films codes at random angles, tilts, sizes, blur, noise and uneven light, and counts how many the reader gets */
+let seed = 7; const R = () => (seed = seed * 16807 % 2147483647) / 2147483647, rn = (a, b) => a + R() * (b - a), txt = n => 'ZH' + Array.from({ length: n - 2 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[R() * 64 | 0]).join('');
+function shot(m, hard) {
+  const w = 800, h = 450, n = m.length, q = n + 8, size = rn(hard ? 230 : 280, 400), a = rn(-1, 1) * (hard ? .8 : .3), tx = rn(-1, 1) * (hard ? .5 : .25), ty = rn(-1, 1) * (hard ? .5 : .25), cx = w / 2 + rn(-60, 60), cy = h / 2 + rn(-15, 15), ca = Math.cos(a), sa = Math.sin(a), g = new Float32Array(w * h), sh = rn(0, .5), sd = rn(0, 6.28), dark = rn(15, 60), lite = rn(150, 245);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0; for (const [i, j] of [[.25, .25], [.75, .25], [.25, .75], [.75, .75]]) { const u = (x + i - cx) / size, v = (y + j - cy) / size, z = 1 + tx * u * .6 + ty * v * .6, p = (u * ca + v * sa) / z * q + q / 2, r = (-u * sa + v * ca) / z * q + q / 2, c0 = Math.floor(p) - 4, r0 = Math.floor(r) - 4; s += p < 0 || r < 0 || p >= q || r >= q ? 90 : (m[r0] && m[r0][c0]) ? dark : lite; } g[y * w + x] = s / 4 * (1 - sh * (.5 + .5 * ((x / w - .5) * Math.cos(sd) + (y / h - .5) * Math.sin(sd)))); }
+  const k = hard ? 2 : 1, o = new Uint8Array(w * h), nz = hard ? 14 : 7; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, c = 0; for (let j = -k + 1; j <= k; j++) for (let i = -k + 1; i <= k; i++) { const a = x + i, b = y + j; if (a >= 0 && b >= 0 && a < w && b < h) { s += g[b * w + a]; c++; } } o[y * w + x] = Math.max(0, Math.min(255, s / c + rn(-nz, nz))); }
+  return o;
+}
+const out = { codes: {}, read: {} }; for (const len of [60, 100, 120, 150, 185, 225]) { const t = txt(len), m = QR.make(t); out.codes[t] = m.map(r => r.join('')); }
+let ms = 0, cnt = 0; for (const hard of [false, true]) for (const len of [100, 120, 150]) { let ok = 0, bad = 0; for (let i = 0; i < 50; i++) { const t = txt(len), g = shot(QR.make(t), hard), t0 = performance.now(), s = QR.read(g, 800, 450); ms += performance.now() - t0; cnt++; if (s === t) ok++; else if (s != null) bad++; } out.read[(hard ? 'hard ' : 'normal ') + len] = ok + '/50 wrong ' + bad; }
+out.ms = Math.round(ms / cnt); const r = new Uint8Array(800 * 450).map(() => R() * 256); out.noise = QR.read(r, 800, 450); document.getElementById('o').textContent = 'JSON' + JSON.stringify(out) + 'END';
+</script>

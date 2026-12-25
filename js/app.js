@@ -8,6 +8,7 @@ const CODEP = ['sun', 'fish', 'house', 'star', 'car', 'apple', 'flower', 'balloo
 const SAYI = '<svg viewBox="0 0 40 40"><path d="M7 16v9h6l8 7V9l-8 7zM27 14c4 4 4 9 0 13M31 9c7 6 7 17 0 23"/></svg>';
 const HOMEI = $('#bHome').innerHTML;
 const h = (html, box) => { (box || ui).innerHTML = html; return box || ui; };
+const PLANE = '<svg class="ic" viewBox="0 0 40 40"><path d="M36 5c-3-3-6-1-8 1l-6 6L6 8l-3 3 13 7-6 6-5-1-2 2 7 5 5 7 2-2-1-5 6-6 7 13 3-3-4-16 6-6c2-2 4-5 2-7z"/></svg>';
 const starsHtml = n => [1, 2, 3].map(i => `<svg viewBox="0 0 40 40" class="${i <= n ? 'y' : ''}"><path d="M20 4l5 10.500 11.500 1.500-8.400 8 2 11.400L20 30l-10.100 5.400 2-11.400L3.500 16 15 14.500z"/></svg>`).join('');
 
 const App = {
@@ -46,7 +47,7 @@ const App = {
   },
   /* ----- drawing the screens ----- */
   show() {
-    const N = App.N; hud.hidden = true; h('', over); App.confirm = false;
+    const N = App.N; hud.hidden = true; h('', over); App.confirm = App.ov = false; if (!/^off/.test(App.page)) Scan.stop();
     if (App.page !== 'game') return App.pages[App.page](); if (!N) return App.pages.wait();
     U.role = App.me(); U.avs = [App.me() === 0 ? App.av : App.peer.av, App.me() === 1 ? App.av : App.peer.av];
     if (N.scr === 'menu') App.menu(); else if (N.scr === 'intro') App.intro(); else { h(''); hud.hidden = N.scr !== 'play'; if (N.scr === 'end') App.end(); }
@@ -54,32 +55,64 @@ const App = {
   },
   overlay() {
     if (App.page !== 'game') return; const need = App.paused || App.away; if (!need) { if (App.ov) { App.ov = false; h('', over); if (App.N && App.N.scr === 'end') App.end(); } return; }
-    App.ov = true; h(`<div class="veil"><div class="box"><canvas id="slp" width="400" height="240" style="width:min(50vw,42vh)"></canvas><h2>${App.paused ? 'מחפשים את החבר' : 'החבר יצא לרגע'}<span class="dots"></span></h2><p>${App.paused ? 'בדקו שהמשחק פתוח בשני המכשירים.' : 'המשחק ממשיך כשהוא חוזר.'}</p><div class="row" style="margin-top:2vh"><button id="q">יציאה</button></div></div></div>`, over);
+    App.ov = true; h(`<div class="veil"><div class="box"><canvas id="slp" width="400" height="240" style="width:min(50vw,42vh)"></canvas><h2>${App.paused ? 'מחפשים את החבר' : 'החבר יצא לרגע'}<span class="dots"></span></h2><p>${App.paused ? 'בדקו שהמשחק פתוח בשני המכשירים.' : 'המשחק ממשיך כשהוא חוזר.'}</p><div class="row" style="margin-top:2vh">${App.paused && Net.off() ? '<button class="big" id="rs" style="--c:var(--go)">סורקים שוב</button>' : ''}<button id="q">יציאה</button></div></div></div>`, over); if ($('#rs')) $('#rs').onclick = () => { App.page = 'off'; App.show(); };
     const c = $('#slp').getContext('2d'); c.lineJoin = c.lineCap = 'round'; creature(c, 200, 226, 180, App.peer ? App.peer.av : 1, { mood: 'sleep', t: 1 }); $('#q').onclick = () => { Net.stop(); App.N = null; App.peer = null; App.paused = App.away = App.ov = false; Run.stop(); App.page = 'link'; App.show(); };
   },
   pages: {
     start() { h(`<div class="scr"><h1 class="logo"><i>צמד</i> חמד</h1><p class="sub">20 משחקים לשניים, על שני מכשירים</p><button class="big" id="go" style="--c:var(--go)">יאללה, משחקים!</button></div>`); $('#go').onclick = () => { Snd.init(); Snd.play('go'); full_(); App.page = 'avatar'; App.show(); }; },
     avatar() { h(`<div class="scr"><div class="box"><h2>במי תשחקו?</h2><div class="avs">${AV.map((a, i) => `<button data-i="${i}" style="--c:${shade(a.b === '#ffffff' ? '#c9c2dd' : a.b, .55)}"><canvas width="200" height="200"></canvas>${a.n}</button>`).join('')}</div></div></div>`); ui.querySelectorAll('.avs button').forEach(b => { const i = +b.dataset.i, c = b.firstChild.getContext('2d'); c.lineJoin = c.lineCap = 'round'; creature(c, 100, 188, 150, i, { t: 1 }); b.onclick = () => { App.av = i; store.set('zh_av', i); Snd.play('good'); const j = (location.hash.match(/^#j=([0-8]{4})$/) || [])[1]; if (j) { history.replaceState(null, '', location.pathname); App.joining(j); } else { App.page = 'link'; App.show(); } }; }); },
     link() {
-      Net.stop(); const s = Net.saved(); h(`<div class="scr"><div class="box"><h2>מחברים את שני המכשירים</h2>${s ? '<div class="row" style="margin-top:2.4vh"><button class="big" id="ag" style="--c:var(--go)">ממשיכים עם החבר שלי</button></div><p style="margin:1.8vh 0 1vh">או מתחברים מחדש:</p>' : '<p style="margin:1.4vh 0 2vh">במכשיר אחד בוחרים "ראשון", ובמכשיר השני בוחרים "שני".</p>'}<div class="row"><button class="big" id="a" style="--c:var(--a)">מכשיר ראשון</button><button class="big" id="b" style="--c:var(--b)">מכשיר שני</button></div></div></div>`);
+      Net.stop(); const s = Net.saved(); h(`<div class="scr"><div class="box"><h2>מחברים את שני המכשירים</h2>${s ? '<div class="row" style="margin-top:2.4vh"><button class="big" id="ag" style="--c:var(--go)">ממשיכים עם החבר שלי</button></div><p style="margin:1.8vh 0 1vh">או מתחברים מחדש:</p>' : '<p style="margin:1.4vh 0 2vh">במכשיר אחד בוחרים "ראשון", ובמכשיר השני בוחרים "שני".</p>'}<div class="row"><button class="big" id="a" style="--c:var(--a)">מכשיר ראשון</button><button class="big" id="b" style="--c:var(--b)">מכשיר שני</button></div><div class="row" style="margin-top:2.6vh"><button id="of" style="--c:#d9ccff">${PLANE} בלי אינטרנט</button></div></div></div>`); $('#of').onclick = () => { App.page = 'off'; App.show(); };
       if (s) $('#ag').onclick = () => { App.page = 'wait'; App.show(); Net.again(); }; $('#a').onclick = () => { App.page = 'create'; App.show(); }; $('#b').onclick = () => { App.page = 'join'; App.show(); };
     },
     wait() { h(`<div class="scr"><div class="box"><h2>מחפשים את החבר<span class="dots"></span></h2><p>במכשיר השני בחרו גם "ממשיכים עם החבר שלי".</p><p class="msg" id="ms"></p><div class="row" style="margin-top:1.6vh"><button id="bk">חזרה</button></div></div></div>`); App.back(); },
     create() {
       App.code = Array.from({ length: 4 }, () => ri(0, 8)).join(''); h(`<div class="scr"><div class="box"><h2>במכשיר השני מקישים על אותן תמונות:</h2><div class="join"><div><div class="pics">${[0, 1, 2, 3].map(() => '<span><canvas width="160" height="160"></canvas></span>').join('')}</div><p class="msg" id="ms">מחכים לחבר<span class="dots"></span></p><button id="bk">חזרה</button></div><canvas class="qr" id="qr"></canvas></div></div></div>`);
-      ui.querySelectorAll('.pics canvas').forEach((k, i) => pic(k, CODEP[+App.code[i]])); const m = qrMatrix(location.origin + location.pathname.replace(/index\.html$/, '') + '#j=' + App.code), q = $('#qr'); if (m) { q.width = q.height = 41; const c = q.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 41, 41); c.fillStyle = '#1b1030'; m.forEach((r, y) => r.forEach((v, x) => { if (v) c.fillRect(x + 4, y + 4, 1, 1); })); } else q.hidden = true; App.back(); Net.create(App.code);
+      ui.querySelectorAll('.pics canvas').forEach((k, i) => pic(k, CODEP[+App.code[i]])); QR.draw($('#qr'), location.origin + location.pathname.replace(/index\.html$/, '') + '#j=' + App.code); App.back(); Net.create(App.code);
     },
     join() {
       let code = ''; h(`<div class="scr"><div class="box"><h2>מה מופיע במכשיר הראשון?</h2><div class="pics">${[0, 1, 2, 3].map(i => `<span class="no${i ? '' : ' nx'}"><canvas width="160" height="160"></canvas></span>`).join('')}</div><div class="keys">${CODEP.map((k, i) => `<button data-i="${i}" aria-label="${iname(k)}"><canvas width="140" height="140"></canvas></button>`).join('')}</div><div class="row" style="margin-top:1.8vh"><button id="bk">חזרה</button><button id="dl" style="--c:#ffd3d3">מחיקה</button></div></div></div>`);
       const pcs = ui.querySelectorAll('.pics span'), draw = () => pcs.forEach((p, i) => { const k = p.firstChild; k.getContext('2d').clearRect(0, 0, 160, 160); p.className = i < code.length ? '' : i === code.length ? 'no nx' : 'no'; if (i < code.length) pic(k, CODEP[+code[i]]); });
       ui.querySelectorAll('.keys button').forEach(b => { pic(b.firstChild, CODEP[+b.dataset.i]); b.onclick = () => { if (code.length > 3) return; Snd.play('pop'); code += b.dataset.i; draw(); if (code.length === 4) setTimeout(() => App.joining(code), 350); }; }); $('#dl').onclick = () => { code = code.slice(0, -1); draw(); }; App.back();
     },
+    /* ----- pairing without internet ----- */
+    off() {
+      Net.stop(); Scan.stop(); h(`<div class="scr"><div class="box"><h2>${PLANE} מתחברים בלי אינטרנט</h2><p style="margin:1.6vh auto 0;max-width:30em">מחברים את שני המכשירים לאותו Wi-Fi, או לנקודה החמה של טלפון. אחר כך כל מכשיר סורק את הקוד של השני.</p><p class="msg" id="ms" style="margin:1vh 0 1.6vh">כשיופיע אישור למצלמה, בוחרים "אישור".</p><div class="row"><button class="big" id="a" style="--c:var(--a)">מכשיר ראשון</button><button class="big" id="b" style="--c:var(--b)">מכשיר שני</button></div><div class="row" style="margin-top:2.4vh"><button id="bk">חזרה</button></div></div></div>`);
+      App.back(); $('#a').onclick = App.offFirst; $('#b').onclick = () => { Snd.play('pop'); App.side = 'b'; App.page = 'offscan'; App.show(); };
+    },
+    offcode() {
+      const q = App.qr, a = App.side === 'a'; if (!q) { h(`<div class="scr"><div class="box"><h2>מכינים קוד<span class="dots"></span></h2><p class="msg" id="ms"></p><div class="row" style="margin-top:1.6vh"><button id="bk">חזרה</button></div></div></div>`); App.back('off'); return; }
+      h(`<div class="scr"><div class="box off"><canvas class="qr" id="qr"></canvas><div><p class="step">שלב ${a ? 1 : 2} מתוך 2</p><h2>${a ? 'המכשיר השני סורק את הקוד הזה' : 'עכשיו המכשיר הראשון סורק את הקוד הזה'}</h2>${a ? '<p>אחרי שהמכשיר השני סרק, לוחצים כאן:</p><button class="big" id="nx" style="--c:var(--go)">סרקנו!</button>' : '<p class="msg" id="ms">מחכים לחבר<span class="dots"></span></p>'}<button id="bk">חזרה</button></div></div></div>`);
+      QR.draw($('#qr'), q); App.back('off'); if (a) $('#nx').onclick = () => { Snd.play('pop'); App.page = 'offscan'; App.show(); };
+    },
+    offscan() {
+      const a = App.side === 'a'; h(`<div class="scr"><div class="box off"><div class="cam"><video id="vd" playsinline muted></video><i></i></div><div><p class="step">שלב ${a ? 2 : 1} מתוך 2</p><h2>${a ? 'סורקים את הקוד של המכשיר השני' : 'סורקים את הקוד של המכשיר הראשון'}</h2><p class="msg" id="ms">מכוונים את המצלמה אל הקוד</p><div class="row"><button id="bk">חזרה</button><button id="fl">מצלמה אחרת</button></div></div></div></div>`);
+      $('#bk').onclick = () => { App.page = a ? 'offcode' : 'off'; App.show(); }; $('#fl').onclick = () => { Scan.flip(); App.show(); };
+      Scan.start($('#vd'), async t => {
+        const say = s => { const m = $('#ms'); if (m) m.textContent = s; }; let r = null;
+        try { if (a) r = await Net.offTake(t); else r = await Net.offAnswer(t); } catch (e) { say(e.message === 'nowifi' ? 'המכשיר לא מחובר ל־Wi-Fi או לנקודה חמה.' : 'משהו השתבש. מנסים שוב.'); return false; }
+        if (App.page !== 'offscan') return true;
+        if (a && r === 'old') { say('זה קוד ישן. במכשיר השני חוזרים וסורקים שוב.'); return false; } if (!r || r === 'other') { say(a ? 'זה קוד אחר. סורקים את הקוד שבמכשיר השני.' : 'זה קוד אחר. סורקים את הקוד שבמכשיר הראשון.'); return false; }
+        Snd.play('good'); if (a) App.page = 'offwait'; else { App.qr = r; App.page = 'offcode'; } App.show(); return true;
+      }).catch(App.camErr);
+    },
+    offwait() {
+      h(`<div class="scr"><div class="box"><h2>מתחברים<span class="dots"></span></h2><p class="msg" id="ms"></p><div class="row" style="margin-top:1.6vh"><button id="bk">מתחילים מחדש</button></div></div></div>`); App.back('off');
+      setTimeout(() => { const m = $('#ms'); if (App.page === 'offwait' && m) m.textContent = 'לא מצליחים להתחבר. בודקים ששני המכשירים באותה רשת, ומתחילים מחדש בשניהם.'; }, 15000);
+    },
     joining() { h(`<div class="scr"><div class="box"><h2>מתחברים<span class="dots"></span></h2><div class="pics">${[0, 1, 2, 3].map(() => '<span><canvas width="160" height="160"></canvas></span>').join('')}</div><p class="msg" id="ms"></p><div class="row" style="margin-top:1vh"><button id="bk">חזרה</button></div></div></div>`); ui.querySelectorAll('.pics canvas').forEach((k, i) => pic(k, CODEP[+App.code[i]])); App.back(); }
   },
   joining(code) { App.code = code; App.page = 'joining'; App.show(); Net.join(code); },
-  back() { $('#bk').onclick = () => { App.page = 'link'; App.show(); }; },
+  back(p) { $('#bk').onclick = () => { App.page = p || 'link'; App.show(); }; },
+  camErr(e) { const m = $('#ms'); if (m) m.textContent = e && e.name === 'NotAllowedError' ? 'צריך לאשר את המצלמה. לוחצים על הסמל שליד הכתובת בכרום ומאשרים.' : 'לא הצלחנו לפתוח את המצלמה.'; },
+  /* the camera is opened before the code is made: once it is allowed, Chrome also shares the device's address in the local network */
+  async offFirst() {
+    Snd.play('pop'); App.side = 'a'; App.qr = null; App.page = 'offcode'; App.show();
+    try { await Scan.open(); } catch (e) { return App.camErr(e); } if (App.page !== 'offcode') return Scan.stop();
+    try { const q = await Net.offOffer(); if (App.page === 'offcode') { App.qr = q; App.show(); } } catch (e) { const m = $('#ms'); if (m && App.page === 'offcode') m.textContent = e.message === 'nowifi' ? 'המכשיר לא מחובר ל־Wi-Fi או לנקודה חמה.' : 'משהו השתבש. חוזרים ומנסים שוב.'; }
+  },
   status(s) {
-    if (s === 'taken') { if (App.page === 'create') App.show(); return; } const m = $('#ms'); if (!m) return; const t = { nonet: 'אין חיבור לאינטרנט. בדקו את ה־Wi-Fi.', cut: 'הקישור נותק. מנסים שוב.', nopeer: App.page === 'joining' ? 'לא מצאנו את המכשיר הראשון. בדקו שהתמונות נכונות.' : '', failed: 'המכשירים לא הצליחו להתחבר. ודאו ששניהם באותו Wi-Fi.' }[s]; if (t) m.textContent = t; else if (s === 'ready' && App.page !== 'create') m.textContent = '';
+    if (s === 'taken') { if (App.page === 'create') App.show(); return; } const m = $('#ms'); if (!m) return; const t = { nonet: 'אין אינטרנט. אפשר לחזור ולבחור "בלי אינטרנט".', cut: 'הקישור נותק. מנסים שוב.', nopeer: App.page === 'joining' ? 'לא מצאנו את המכשיר הראשון. בדקו שהתמונות נכונות.' : '', failed: 'המכשירים לא הצליחו להתחבר. ודאו ששניהם באותו Wi-Fi.' }[s]; if (t) m.textContent = t; else if (s === 'ready' && App.page !== 'create') m.textContent = '';
   },
   menu() {
     const tot = Object.values(App.stars).reduce((a, s) => a + s.reduce((x, y) => x + y, 0), 0), keep = App.scroll || 0; h(`<div class="menu"><header><h1><i>צמד</i> חמד</h1><div class="sp"></div><div class="pill"><canvas width="110" height="110"></canvas><canvas width="110" height="110"></canvas></div><div class="pill"><span class="st" style="height:1.2em"><svg viewBox="0 0 40 40" class="y"><path d="M20 4l5 10.500 11.500 1.500-8.400 8 2 11.400L20 30l-10.100 5.400 2-11.400L3.500 16 15 14.500z"/></svg></span>${tot}</div><button class="rnd" id="mu" aria-label="מוזיקה"></button></header><div class="grid">${GAMES.map(g => { const s = App.stars[g.id] || [0, 0, 0]; return `<button class="card" data-g="${g.id}" style="--c:${g.c}"><canvas width="480" height="300"></canvas><b>${g.n}</b><span class="st">${starsHtml(s.filter(Boolean).length)}</span></button>`; }).join('')}</div></div>`);
@@ -126,7 +159,7 @@ function boot() {
   $('#bHelp').onclick = () => { const g = byId(App.N.g), r = g.r[App.me()]; h(`<div class="veil"><div class="box"><h2>${r[0]}</h2><p style="margin:2vh 0;max-width:24em">${r[1]}</p><div class="row"><button class="saybtn" id="sy" aria-label="הקראה">${SAYI}</button><button class="big" id="n" style="--c:var(--go)">הבנו!</button></div></div></div>`, over); $('#n').onclick = () => h('', over); $('#sy').onclick = () => speak(r[1]); speak(r[1]); };
   document.addEventListener('visibilitychange', () => { Net.send({ t: 'v', h: document.hidden }); if (!document.hidden) awake(); }); document.addEventListener('gesturestart', e => e.preventDefault());
   if (document.fonts && document.fonts.load) document.fonts.load('700 40px Fredoka', 'אבג').then(() => { layers = {}; layerN = 0; if (App.N && App.N.scr === 'menu') App.show(); }).catch(() => { });
-  if (LOCAL) { App.page = 'wait'; App.show(); Net.local(LOCAL); } else { App.show(); if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { }); }
+  if (LOCAL) { App.page = 'wait'; App.show(); Net.local(LOCAL); } else { App.show(); if ('serviceWorker' in navigator && location.protocol === 'https:') { const had = navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && App.page === 'start') location.reload(); }); navigator.serviceWorker.register('sw.js').catch(() => { }); } }
   requestAnimationFrame(frame);
 }
 boot();

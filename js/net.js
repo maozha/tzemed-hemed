@@ -8,7 +8,7 @@ const Net = (() => {
   const ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
   const rid = n => { const a = new Uint8Array(n); crypto.getRandomValues(a); return Array.from(a, b => (b % 36).toString(36)).join(''); };
   const tok = rid(12);
-  const N = { on: { up() { }, down() { }, msg() { }, status() { } }, up: false, key: null, side: null };
+  const N = { on: { up() { }, down() { }, msg() { }, status() { } }, up: false, soft: false, key: null, side: null };
   let ws = null, pc = null, dc = null, bc = null, plan = null, beat = 0, retry = 0, lastIn = 0, gen = 0, att = 0, pend = [];
 
   const load = () => { try { return JSON.parse(localStorage.zh_pair || 'null'); } catch (e) { return null; } };
@@ -46,9 +46,9 @@ const Net = (() => {
   }
   function flush() { const q = pend; pend = []; q.forEach(c => pc && pc.addIceCandidate(c).catch(() => { })); }
   function newPc(dst) {
-    closePc(); pc = new RTCPeerConnection(ICE); const n = att, me = pc;
+    closePc(); pc = new RTCPeerConnection(plan.off ? { iceServers: [] } : ICE); const n = att, me = pc;
     pc.onicecandidate = e => { if (e.candidate) sig('CANDIDATE', dst, { candidate: e.candidate.toJSON(), type: 'data', connectionId: n }); };
-    pc.onconnectionstatechange = () => { if (me !== pc) return; if (pc.connectionState === 'failed') { if (N.up) drop(); else N.on.status('failed'); } };
+    pc.onconnectionstatechange = () => { if (me !== pc) return; if (pc.connectionState === 'failed') { if (N.up || N.soft) drop(); else if (!plan.off) N.on.status('failed'); } };
   }
   async function offer() {
     att = 'dc_' + rid(11); newPc(plan.peer); wire(pc.createDataChannel('game', { ordered: true }));
@@ -72,20 +72,52 @@ const Net = (() => {
   }
   function recv(d) {
     lastIn = performance.now(); let m; try { m = JSON.parse(d); } catch (e) { return; }
+    if (N.soft) { N.soft = false; N.up = true; raw({ t: '_r' }); N.on.up(); }
+    if (m.t === '_r') { N.on.up(); return; }
     if (m.t === '_p') return;
     if (m.t === '_key') { N.key = String(m.key).replace(/[^a-z0-9]/g, '').slice(0, 32); N.side = 'b'; save(); return; }
     N.on.msg(m);
   }
   function raw(m) { const s = JSON.stringify(m); if (bc) bc.postMessage(s); else if (dc && dc.readyState === 'open') { try { dc.send(s); } catch (e) { } } }
-  function drop() { if (!N.up) return; N.up = false; closePc(); N.on.down(); if (N.key && !bc) setTimeout(() => { if (!N.up) N.again(); }, 300); }
-  function stopAll() { gen++; clearInterval(beat); clearInterval(retry); closeWs(); closePc(); N.up = false; }
-  setInterval(() => { if (!N.up) return; raw({ t: '_p' }); if (performance.now() - lastIn > 7000) { if (bc) { N.up = false; N.on.down(); } else drop(); } }, 1500);
+  function drop() { if (!N.up && !N.soft) return; N.up = N.soft = false; closePc(); N.on.down(); if (N.key && !bc && !plan.off) setTimeout(() => { if (!N.up) N.again(); }, 300); }
+  function stopAll() { gen++; clearInterval(beat); clearInterval(retry); closeWs(); closePc(); N.up = N.soft = false; }
+  setInterval(() => { if (!N.up && !N.soft) return; raw({ t: '_p' }); if (N.up && performance.now() - lastIn > 7000) {
+    if (plan && plan.off) { N.up = false; N.soft = true; N.on.down(); return; } // no internet to meet again through: keep the line open and wait
+    if (bc) { N.up = false; N.on.down(); } else drop(); } }, 1500);
 
   N.send = raw;
   N.create = code => run({ me: PRE + 'c' + code, offer: false, code: true });
   N.join = code => run({ me: PRE + 'j' + rid(12), peer: PRE + 'c' + code, offer: true, code: true });
   N.again = () => { const s = load(); if (!s) return false; N.key = s.key; N.side = s.side; const o = s.side === 'b'; run({ me: PRE + s.key + '-' + s.side, peer: PRE + s.key + '-' + (o ? 'a' : 'b'), offer: o, code: false }); return true; };
   N.stop = stopAll;
+
+  /* ----- pairing without internet: the two devices show each other a QR code -----
+     A code holds the few parts of the connection description that differ between devices:
+     kind (1 offer, 2 answer), tag of the offer, ICE name and password, certificate fingerprint, addresses. */
+  const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), un64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const str = s => [s.length, ...Array.from(s, c => c.charCodeAt(0))], hex = s => s.match(/../g).map(x => parseInt(x, 16));
+  let tag = [0, 0];
+  function pack(kind) {
+    const s = pc.localDescription.sdp, g = r => (s.match(r) || [])[1], fp = hex(g(/a=fingerprint:sha-256 (\S+)/i).replace(/:/g, '')), v4 = [], md = [];
+    for (const m of s.matchAll(/a=candidate:\S+ 1 udp \d+ (\S+) (\d+) typ host/gi)) { const p = [m[2] >> 8, m[2] & 255]; if (/^\d+(\.\d+){3}$/.test(m[1])) { if (!m[1].startsWith('127.')) v4.push([4, ...m[1].split('.').map(Number), ...p]); } else if (/^[0-9a-f-]{36}\.local$/i.test(m[1])) md.push([1, ...hex(m[1].slice(0, 36).replace(/-/g, '')), ...p]); }
+    const c = v4.slice(0, 5).concat(md.slice(0, 2)); if (!c.length) throw new Error('nowifi'); if (kind === 1) tag = fp.slice(0, 2);
+    return 'ZH' + b64([kind, ...tag, ...str(g(/a=ice-ufrag:(\S+)/)), ...str(g(/a=ice-pwd:(\S+)/)), ...fp, ...[].concat(...c)]);
+  }
+  function unpack(t) {
+    try {
+      if (!/^ZH[\w-]+$/.test(t)) return null; const a = un64(t.slice(2)); let i = 3; const rs = () => { const n = a[i++], s = String.fromCharCode(...a.slice(i, i + n)); i += n; return s; }, h2 = q => Array.from(q, x => x.toString(16).padStart(2, '0'));
+      const u = rs(), p = rs(), fp = h2(a.slice(i, i + 32)).join(':').toUpperCase(), c = []; i += 32; if (!/^[\w+/]{4,}$/.test(u) || !/^[\w+/]{22,}$/.test(p) || fp.length !== 95) return null;
+      while (i < a.length) { let ip; if (a[i] === 4) { ip = Array.from(a.slice(i + 1, i + 5)).join('.'); i += 5; } else if (a[i] === 1) { ip = h2(a.slice(i + 1, i + 17)).join('').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5') + '.local'; i += 17; } else return null; c.push(`a=candidate:${c.length + 1} 1 udp ${2122260223 - c.length * 256} ${ip} ${a[i] << 8 | a[i + 1]} typ host generation 0`); i += 2; }
+      return { kind: a[0], tag: [a[1], a[2]], sdp: ['v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0', 'a=group:BUNDLE 0', 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel', 'c=IN IP4 0.0.0.0', ...c, 'a=ice-ufrag:' + u, 'a=ice-pwd:' + p, 'a=fingerprint:sha-256 ' + fp, 'a=setup:' + (a[0] === 1 ? 'actpass' : 'active'), 'a=mid:0', 'a=sctp-port:5000', 'a=max-message-size:262144', ''].join('\r\n') };
+    } catch (e) { return null; }
+  }
+  const gathered = p => new Promise(r => { if (p.iceGatheringState === 'complete') return r(); p.addEventListener('icegatheringstatechange', () => { if (p.iceGatheringState === 'complete') r(); }); setTimeout(r, 2500); });
+  N.off = () => !!(plan && plan.off);
+  N.offOffer = async () => { stopAll(); plan = { off: true, offer: true }; newPc(null); const me = pc; wire(pc.createDataChannel('game', { ordered: true })); await pc.setLocalDescription(await pc.createOffer()); await gathered(me); if (me !== pc) throw new Error('stopped'); return pack(1); };
+  /* second device: takes the first code, gives back the code to show; null when it is some other code */
+  N.offAnswer = async t => { const d = unpack(t); if (!d || d.kind !== 1) return null; stopAll(); plan = { off: true, offer: false }; tag = d.tag; newPc(null); const me = pc; pc.ondatachannel = e => wire(e.channel); await pc.setRemoteDescription({ type: 'offer', sdp: d.sdp }); await pc.setLocalDescription(await pc.createAnswer()); await gathered(me); if (me !== pc) throw new Error('stopped'); return pack(2); };
+  /* first device: takes the second code */
+  N.offTake = async t => { const d = unpack(t); if (!d || d.kind !== 2 || !pc) return 'other'; if (d.tag.join() !== tag.join()) return 'old'; await pc.setRemoteDescription({ type: 'answer', sdp: d.sdp }); return 'ok'; };
   /* same-computer mode, used by demo.html: two frames of one browser */
   N.local = room => {
     bc = new BroadcastChannel('zh-' + room); const me = rid(8); let peer = null;
@@ -99,27 +131,3 @@ const Net = (() => {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) lastIn = Math.max(lastIn, performance.now() - 3500); });
   return N;
 })();
-
-/* ---------- tiny QR code encoder (version 4, level L, up to 78 bytes) ---------- */
-function qrMatrix(text) {
-  const data = new TextEncoder().encode(text), n = 33; if (data.length > 78) return null;
-  const bits = []; const put = (v, l) => { for (let i = l - 1; i >= 0; i--) bits.push(v >> i & 1); };
-  put(4, 4); put(data.length, 8); data.forEach(b => put(b, 8)); put(0, Math.min(4, 640 - bits.length)); while (bits.length % 8) bits.push(0);
-  const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(parseInt(bits.slice(i, i + 8).join(''), 2));
-  for (let p = 0xec; cw.length < 80; p ^= 0xec ^ 0x11) cw.push(p);
-  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = z << 1 ^ (z >>> 7) * 0x11d; z ^= (y >>> i & 1) * x; } return z; };
-  const gen = new Array(20).fill(0); gen[19] = 1; let root = 1;
-  for (let i = 0; i < 20; i++) { for (let j = 0; j < 20; j++) { gen[j] = mul(gen[j], root); if (j + 1 < 20) gen[j] ^= gen[j + 1]; } root = mul(root, 2); }
-  const ec = new Array(20).fill(0); cw.forEach(b => { const f = b ^ ec.shift(); ec.push(0); gen.forEach((g, i) => { ec[i] ^= mul(g, f); }); });
-  const all = cw.concat(ec), m = Array.from({ length: n }, () => new Array(n).fill(null));
-  const set = (r, c, v) => { if (r >= 0 && c >= 0 && r < n && c < n) m[r][c] = v ? 1 : 0; };
-  const finder = (r, c) => { for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) { const d = Math.max(Math.abs(i), Math.abs(j)); set(r + i, c + j, d !== 2 && d !== 4); } };
-  for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
-  finder(3, 3); finder(3, n - 4); finder(n - 4, 3);
-  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) set(26 + i, 26 + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
-  let f = 8; for (let i = 0; i < 10; i++) f = f << 1 ^ (f >>> 9) * 0x537; f = (8 << 10 | f) ^ 0x5412; const fb = i => f >> i & 1;
-  for (let i = 0; i <= 5; i++) set(i, 8, fb(i)); set(7, 8, fb(6)); set(8, 8, fb(7)); set(8, 7, fb(8)); for (let i = 9; i < 15; i++) set(8, 14 - i, fb(i));
-  for (let i = 0; i < 8; i++) set(8, n - 1 - i, fb(i)); for (let i = 8; i < 15; i++) set(n - 15 + i, 8, fb(i)); set(n - 8, 8, 1);
-  let k = 0; for (let right = n - 1; right >= 1; right -= 2) { if (right === 6) right = 5; for (let v = 0; v < n; v++) for (let j = 0; j < 2; j++) { const c = right - j, up = (right + 1 & 2) === 0, r = up ? n - 1 - v : v; if (m[r][c] === null) { const b = k < 800 ? all[k >> 3] >> (7 - (k & 7)) & 1 : 0; k++; m[r][c] = b ^ ((r + c) % 2 === 0 ? 1 : 0); } } }
-  return m;
-}

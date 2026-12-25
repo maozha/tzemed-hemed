@@ -38,6 +38,14 @@ h1, h2, h3, p { margin: 0; }
 .keys canvas { width: 100%; }
 .join { display: flex; gap: clamp(14px, 3vw, 44px); align-items: center; justify-content: center; }
 .join .qr { width: clamp(120px, 46vh, 270px); image-rendering: pixelated; border: 5px solid var(--ink); border-radius: 18px; background: #fff; padding: 8px; }
+.ic { height: 1.1em; vertical-align: -.2em; fill: var(--sun); stroke: var(--ink); stroke-width: 3; stroke-linejoin: round; }
+.box.off { display: flex; gap: clamp(16px, 3vw, 44px); align-items: center; }
+.box.off > div:last-child { flex: 1; display: flex; flex-direction: column; gap: 2vh; align-items: center; min-width: 11em; }
+.box.off .qr { width: min(80vh, 46vw); flex: none; image-rendering: pixelated; background: #fff; }
+.step { font-weight: 700; color: var(--b); }
+.cam { position: relative; width: min(100vh, 50vw); aspect-ratio: 4 / 3; flex: none; border: 5px solid var(--ink); border-radius: 24px; overflow: hidden; background: #1b1030; }
+.cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam i { position: absolute; inset: 9% 18%; border: 5px dashed #fff; border-radius: 24px; opacity: .85; }
 .msg { font-weight: 700; color: #6a4fe0; min-height: 1.4em; font-size: clamp(16px, 3.4vh, 24px); }
 .dots::after { content: "…"; animation: dots 1.2s steps(4) infinite; display: inline-block; width: 1.2em; text-align: start; }
 @keyframes dots { 0% { content: ""; } 33% { content: "."; } 66% { content: ".."; } }
